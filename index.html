@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII Art Converter</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#ddd;font:14px/1.4 "Courier New",monospace;min-height:100vh}
+header{padding:14px 18px;border-bottom:1px solid #222;font-size:16px;letter-spacing:2px;color:#fff}
+main{display:grid;grid-template-columns:320px 1fr;min-height:calc(100vh - 50px)}
+aside{border-right:1px solid #222;padding:14px;overflow-y:auto;max-height:calc(100vh - 50px)}
+section{padding:14px;overflow:auto;max-height:calc(100vh - 50px)}
+label{display:block;margin:10px 0 3px;color:#999;font-size:12px;text-transform:uppercase}
+input,select,button{font:inherit;background:#000;color:#eee;border:1px solid #333;padding:6px;width:100%;border-radius:0}
+input[type=range]{padding:0;border:0;accent-color:#fff}
+input[type=color]{padding:0;height:30px}
+input[type=checkbox]{width:auto;margin-right:6px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.chk{display:flex;align-items:center;margin:8px 0;color:#ccc}
+button{cursor:pointer;margin-top:6px}
+button:hover,#drop:hover{background:#fff;color:#000}
+#drop{border:1px dashed #555;padding:18px;text-align:center;cursor:pointer;color:#aaa}
+#drop.over{background:#222}
+b{float:right;color:#fff;font-weight:normal}
+pre{margin:0;white-space:pre;font-family:"Courier New",Courier,monospace;letter-spacing:0}
+#empty{color:#555;text-align:center;margin-top:20vh}
+h3{margin:18px 0 0;font-size:12px;color:#fff;border-bottom:1px solid #222;padding-bottom:4px}
+@media(max-width:760px){main{grid-template-columns:1fr}aside{border:0;max-height:none}section{max-height:none}}
+</style>
+</head>
+<body>
+<header>&gt; ASCII ART CONVERTER_</header>
+<main>
+<aside>
+  <div id="drop">Click or drop an image here</div>
+  <input type="file" id="file" accept="image/*" hidden>
+
+  <h3>Size</h3>
+  <label>Columns <b></b></label><input type="range" id="cols" min="20" max="300" value="100">
+  <label>Character aspect <b></b></label><input type="range" id="aspect" min="0.3" max="1" step="0.05" value="0.5">
+  <div class="row chk"><span><input type="checkbox" id="fh">Flip H</span><span><input type="checkbox" id="fv">Flip V</span></div>
+
+  <h3>Characters</h3>
+  <label>Character set</label>
+  <select id="set">
+    <option value=" .:-=+*#%@">Standard</option>
+    <option value=" .'`^&quot;,:;Il!i&gt;&lt;~+_-?][}{1)(|\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&amp;8%B@$">Detailed (70)</option>
+    <option value=" ░▒▓█">Blocks</option>
+    <option value=" .oO@">Minimal</option>
+    <option value=" 01">Binary</option>
+    <option value=" ·•●">Dots</option>
+    <option value="custom">Custom…</option>
+  </select>
+  <input id="custom" placeholder="Dark → light, e.g.  .-+#" style="display:none;margin-top:6px" value=" .-+#@">
+  <div class="chk"><input type="checkbox" id="inv">Invert brightness</div>
+  <div class="chk"><input type="checkbox" id="dith">Floyd–Steinberg dithering</div>
+
+  <h3>Tone</h3>
+  <label>Brightness <b></b></label><input type="range" id="bri" min="-100" max="100" value="0">
+  <label>Contrast <b></b></label><input type="range" id="con" min="-100" max="100" value="0">
+  <label>Gamma <b></b></label><input type="range" id="gam" min="0.2" max="3" step="0.05" value="1">
+
+  <h3>Color</h3>
+  <label>Mode</label>
+  <select id="cm"><option value="mono">Single color</option><option value="orig">Original colors</option></select>
+  <div class="row">
+    <div><label>Text</label><input type="color" id="fg" value="#ffffff"></div>
+    <div><label>Background</label><input type="color" id="bg" value="#000000"></div>
+  </div>
+  <label>Font size <b></b></label><input type="range" id="fs" min="3" max="20" value="8">
+
+  <h3>Download</h3>
+  <button id="dtxt">Download .TXT</button>
+  <button id="dpng">Download .PNG</button>
+  <button id="dhtml">Download .HTML</button>
+  <button id="copy">Copy to clipboard</button>
+</aside>
+<section><div id="empty">[ no image loaded ]</div><pre id="out"></pre></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let img=null,G={lines:[],col:[],c:0,r:0};
+const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+
+// range labels
+document.querySelectorAll('input[type=range]').forEach(r=>{
+  const o=r.previousElementSibling.querySelector('b');
+  const u=()=>{o.textContent=r.value};u();r.addEventListener('input',u);
+});
+document.querySelectorAll('aside input,aside select').forEach(e=>{
+  if(e.type!=='file')e.addEventListener('input',()=>{
+    if(e.id==='set')$('custom').style.display=e.value==='custom'?'block':'none';
+    render();
+  });
+});
+
+// loading
+const loadFile=f=>{
+  if(!f||!f.type.startsWith('image/'))return;
+  const im=new Image(),u=URL.createObjectURL(f);
+  im.onload=()=>{img=im;URL.revokeObjectURL(u);render()};
+  im.src=u;
+};
+$('drop').onclick=()=>$('file').click();
+$('file').onchange=e=>loadFile(e.target.files[0]);
+['dragover','dragenter'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.add('over')}));
+['dragleave','drop'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.remove('over')}));
+$('drop').addEventListener('drop',e=>loadFile(e.dataTransfer.files[0]));
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>{e.preventDefault();loadFile(e.dataTransfer.files[0])});
+window.addEventListener('paste',e=>{for(const i of e.clipboardData.items)if(i.type.startsWith('image/'))loadFile(i.getAsFile())});
+
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const hex=c=>'#'+[c[0],c[1],c[2]].map(v=>v.toString(16).padStart(2,'0')).join('');
+
+function render(){
+  if(!img)return;
+  const c=+$('cols').value,asp=+$('aspect').value;
+  const r=Math.max(1,Math.round(img.height/img.width*c*asp));
+  cv.width=c;cv.height=r;
+  cx.save();
+  cx.translate($('fh').checked?c:0,$('fv').checked?r:0);
+  cx.scale($('fh').checked?-1:1,$('fv').checked?-1:1);
+  cx.fillStyle='#000';cx.fillRect(0,0,c,r);
+  cx.drawImage(img,0,0,c,r);cx.restore();
+  const d=cx.getImageData(0,0,c,r).data;
+
+  let chars=$('set').value==='custom'?$('custom').value:$('set').value;
+  if(!chars)chars=' @';
+  chars=Array.from(chars);
+  const n=chars.length,inv=$('inv').checked,dith=$('dith').checked;
+  const b=+$('bri').value*2.55,k=+$('con').value,g=+$('gam').value;
+  const f=(259*(k+255))/(255*(259-k));
+  const v=new Float32Array(c*r);
+  for(let i=0;i<c*r;i++){
+    let l=.2126*d[i*4]+.7152*d[i*4+1]+.0722*d[i*4+2];
+    l=f*(l-128)+128+b;
+    l=Math.min(255,Math.max(0,l));
+    l=255*Math.pow(l/255,1/g);
+    v[i]=inv?255-l:l;
+  }
+  const idx=new Uint16Array(c*r);
+  for(let y=0;y<r;y++)for(let x=0;x<c;x++){
+    const i=y*c+x,o=v[i];
+    const q=Math.min(n-1,Math.max(0,Math.round(o/255*(n-1))));
+    idx[i]=q;
+    if(dith&&n>1){
+      const e=o-q/(n-1)*255;
+      if(x+1<c)v[i+1]+=e*7/16;
+      if(y+1<r){
+        if(x>0)v[i+c-1]+=e*3/16;
+        v[i+c]+=e*5/16;
+        if(x+1<c)v[i+c+1]+=e/16;
+      }
+    }
+  }
+  const lines=[],col=[];
+  for(let y=0;y<r;y++){
+    let s='',cr=[];
+    for(let x=0;x<c;x++){
+      const i=y*c+x;s+=chars[idx[i]];
+      cr.push(hex([d[i*4],d[i*4+1],d[i*4+2]]));
+    }
+    lines.push(s);col.push(cr);
+  }
+  G={lines,col,c,r};
+  show();
+}
+
+function show(){
+  const fs=+$('fs').value,asp=+$('aspect').value,o=$('out');
+  $('empty').style.display='none';
+  o.style.fontSize=fs+'px';
+  o.style.lineHeight=(fs*0.6/asp)+'px';
+  o.style.color=$('fg').value;
+  o.style.background=$('bg').value;
+  o.style.padding='8px';
+  o.style.width='max-content';
+  if($('cm').value==='orig'){
+    o.innerHTML=G.lines.map((l,y)=>Array.from(l).map((ch,x)=>
+      ch===' '?' ':'<span style="color:'+G.col[y][x]+'">'+esc(ch)+'</span>').join('')).join('\n');
+  }else o.textContent=G.lines.join('\n');
+}
+['fs','fg','bg','cm'].forEach(i=>$(i).addEventListener('input',()=>{if(img)show()}));
+
+// downloads (works in Chrome, Firefox, Edge, Safari)
+function save(blob,name){
+  if(navigator.msSaveOrOpenBlob){navigator.msSaveOrOpenBlob(blob,name);return}
+  const u=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=u;a.download=name;a.style.display='none';
+  document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},1500);
+}
+const need=()=>{if(!img){alert('Load an image first.');return false}return true};
+$('dtxt').onclick=()=>{if(need())save(new Blob([G.lines.join('\r\n')],{type:'text/plain;charset=utf-8'}),'ascii-art.txt')};
+$('dhtml').onclick=()=>{
+  if(!need())return;
+  const orig=$('cm').value==='orig',asp=+$('aspect').value,fs=+$('fs').value;
+  const body=orig?G.lines.map((l,y)=>Array.from(l).map((ch,x)=>ch===' '?' ':'<span style="color:'+G.col[y][x]+'">'+esc(ch)+'</span>').join('')).join('\n'):esc(G.lines.join('\n'));
+  const h='<!DOCTYPE html><html><head><meta charset="utf-8"><title>ASCII Art</title></head><body style="margin:0;background:'+$('bg').value+'"><pre style="margin:8px;color:'+$('fg').value+';font:'+fs+'px/'+(fs*0.6/asp)+'px \'Courier New\',monospace">'+body+'</pre></body></html>';
+  save(new Blob([h],{type:'text/html;charset=utf-8'}),'ascii-art.html');
+};
+$('dpng').onclick=()=>{
+  if(!need())return;
+  const fs=24,asp=+$('aspect').value,c2=document.createElement('canvas'),x=c2.getContext('2d');
+  x.font=fs+'px "Courier New",Courier,monospace';
+  const cw=x.measureText('M').width,lh=cw/asp,pad=16;
+  c2.width=Math.ceil(G.c*cw+pad*2);c2.height=Math.ceil(G.r*lh+pad*2);
+  x.fillStyle=$('bg').value;x.fillRect(0,0,c2.width,c2.height);
+  x.font=fs+'px "Courier New",Courier,monospace';x.textBaseline='top';
+  const orig=$('cm').value==='orig';
+  if(!orig)x.fillStyle=$('fg').value;
+  G.lines.forEach((l,y)=>{
+    if(!orig)x.fillText(l,pad,pad+y*lh);
+    else Array.from(l).forEach((ch,i)=>{if(ch!==' '){x.fillStyle=G.col[y][i];x.fillText(ch,pad+i*cw,pad+y*lh)}});
+  });
+  if(c2.toBlob)c2.toBlob(b=>save(b,'ascii-art.png'),'image/png');
+  else{const a=document.createElement('a');a.href=c2.toDataURL('image/png');a.download='ascii-art.png';a.click()}
+};
+$('copy').onclick=()=>{
+  if(!need())return;
+  const t=G.lines.join('\n');
+  const fb=()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()};
+  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).catch(fb);else fb();
+  $('copy').textContent='Copied!';setTimeout(()=>$('copy').textContent='Copy to clipboard',1200);
+};
+</script>
+</body>
+</html>
